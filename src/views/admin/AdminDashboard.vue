@@ -1,10 +1,10 @@
+
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { API_BASE } from "../../config/api";
 
 const successMessage = ref("");
-
-const bookings = ref([]);
+const bookingSummary = ref(null);
 const destinations = ref([]);
 
 const loading = ref(true);
@@ -32,7 +32,7 @@ onUnmounted(() => {
   clearTimeout(messageTimer);
 });
 
-// Load bookings from Laravel
+// Load dashboard booking summary from Laravel
 async function loadBookings() {
   loading.value = true;
   loadError.value = "";
@@ -40,28 +40,37 @@ async function loadBookings() {
   try {
     const token = sessionStorage.getItem("admin_token");
 
-    const response = await fetch(`${API_BASE}/admin/bookings`, {
-      headers: {
-        Accept: "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    });
+    const response = await fetch(
+      `${API_BASE}/admin/bookings/summary`,
+      {
+        headers: {
+          Accept: "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      }
+    );
 
     if (!response.ok) {
-      throw new Error(`Unable to load bookings (${response.status}).`);
+      throw new Error(
+        `Unable to load booking summary (${response.status}).`
+      );
     }
 
     const result = await response.json();
 
-    const rows = Array.isArray(result)
-      ? result
-      : result.data ?? result.bookings ?? [];
-
-    if (!Array.isArray(rows)) {
-      throw new Error("The bookings response has an unexpected format.");
+    if (
+  !result ||
+  !result.stats ||
+  typeof result.stats !== "object" ||
+  Array.isArray(result.stats) ||
+  !Array.isArray(result.recent_bookings) ||
+      !Array.isArray(result.tour_breakdown) ||
+      !Array.isArray(result.last_seven_days)
+    ) {
+      throw new Error("The dashboard summary response has an unexpected format.");
     }
 
-    bookings.value = rows;
+    bookingSummary.value = result;
   } catch (error) {
     loadError.value =
       error.message || "Could not load dashboard data.";
@@ -140,6 +149,7 @@ function tourName(booking) {
   return (
     firstValue(
       booking.tour?.name,
+      typeof booking.tour === "string" ? booking.tour : null,
       booking.tourPackage?.name,
       booking.tour_package?.name,
       booking.tour_package?.title,
@@ -165,6 +175,10 @@ function travelerCount(booking) {
     booking.travelers_count,
     booking.traveler_count,
     booking.total_travelers,
+    typeof booking.travelers === "number" ||
+      typeof booking.travelers === "string"
+      ? booking.travelers
+      : null,
     booking.guests
   );
 
@@ -218,31 +232,30 @@ function statusClass(status) {
   return "status-other";
 }
 
-// Dashboard booking statistics
-const totalBookings = computed(() => bookings.value.length);
-
-const pendingBookings = computed(() =>
-  bookings.value.filter(
-    (booking) => bookingStatus(booking).toLowerCase().trim() === "pending"
-  ).length
+// Booking statistics from the backend
+const totalBookings = computed(
+  () => Number(bookingSummary.value?.stats?.total ?? 0)
 );
 
-const confirmedBookings = computed(() =>
-  bookings.value.filter(
-    (booking) => bookingStatus(booking).toLowerCase().trim() === "confirmed"
-  ).length
+const pendingBookings = computed(
+  () => Number(bookingSummary.value?.stats?.pending ?? 0)
 );
 
-const cancelledBookings = computed(() =>
-  bookings.value.filter(
-    (booking) => bookingStatus(booking).toLowerCase().trim() === "cancelled"
-  ).length
+const confirmedBookings = computed(
+  () => Number(bookingSummary.value?.stats?.confirmed ?? 0)
 );
 
-// Total destinations returned by the admin API
+const cancelledBookings = computed(
+  () => Number(bookingSummary.value?.stats?.cancelled ?? 0)
+);
+
+const totalTravelers = computed(
+  () => Number(bookingSummary.value?.stats?.total_travelers ?? 0)
+);
+
+// Destination statistics
 const totalTours = computed(() => destinations.value.length);
 
-// Count destinations marked as published
 const activeTours = computed(
   () =>
     destinations.value.filter(
@@ -253,32 +266,18 @@ const activeTours = computed(
     ).length
 );
 
-// Recent bookings
-const recentBookings = computed(() =>
-  [...bookings.value]
-    .sort((a, b) => {
-      const dateA = new Date(bookingDate(a) || 0).getTime();
-      const dateB = new Date(bookingDate(b) || 0).getTime();
-
-      return dateB - dateA;
-    })
-    .slice(0, 5)
+// Recent bookings supplied by the backend
+const recentBookings = computed(
+  () => bookingSummary.value?.recent_bookings ?? []
 );
 
-// Bookings by tour
-const tourBreakdown = computed(() => {
-  const counts = new Map();
-
-  bookings.value.forEach((booking) => {
-    const name = tourName(booking);
-    counts.set(name, (counts.get(name) || 0) + 1);
-  });
-
-  return [...counts.entries()]
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 4);
-});
+// Tour breakdown supplied by the backend
+const tourBreakdown = computed(() =>
+  (bookingSummary.value?.tour_breakdown ?? []).map((item) => ({
+    name: item.tour || "Tour not specified",
+    count: Number(item.count ?? 0),
+  }))
+);
 
 const chartColors = ["#174D3A", "#77A567", "#F4B323", "#FF9868"];
 
@@ -317,43 +316,14 @@ const donutStyle = computed(() => {
   };
 });
 
-// Bookings chart for the last seven days
-const lastSevenDays = computed(() => {
-  const today = new Date();
-  const days = [];
-
-  for (let offset = 6; offset >= 0; offset--) {
-    const date = new Date(today);
-    date.setDate(today.getDate() - offset);
-
-    days.push({
-      date,
-      label: date.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-      }),
-      count: 0,
-    });
-  }
-
-  bookings.value.forEach((booking) => {
-    const rawDate = bookingDate(booking);
-    if (!rawDate) return;
-
-    const date = new Date(rawDate);
-    if (Number.isNaN(date.getTime())) return;
-
-    const matchingDay = days.find(
-      (day) => day.date.toDateString() === date.toDateString()
-    );
-
-    if (matchingDay) {
-      matchingDay.count++;
-    }
-  });
-
-  return days;
-});
+// Last seven days supplied by the backend
+const lastSevenDays = computed(() =>
+  (bookingSummary.value?.last_seven_days ?? []).map((day) => ({
+    date: day.date,
+    label: day.label,
+    count: Number(day.count ?? 0),
+  }))
+);
 
 const chartMax = computed(() =>
   Math.max(
@@ -387,7 +357,6 @@ const chartGridLines = computed(() => [
   0,
 ]);
 </script>
-
 
 <template>
   <main class="dashboard">

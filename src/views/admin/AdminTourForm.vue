@@ -20,7 +20,7 @@ const error = ref("");
 
 const coverImage = ref(null);
 const coverPreview = ref("");
-
+const MAX_GALLERY_IMAGES = 10;
 const galleryFiles = ref([]);
 const galleryPreviews = ref([]);
 
@@ -77,6 +77,19 @@ const selectCover = (event) => {
 
 const selectGallery = (event) => {
   const files = Array.from(event.target.files || []);
+
+  const total =
+    existingGallery.value.length +
+    galleryFiles.value.length +
+    files.length;
+
+  if (total > MAX_GALLERY_IMAGES) {
+    error.value = `A tour can have a maximum of ${MAX_GALLERY_IMAGES} gallery images. Remove an existing image or select fewer files.`;
+    event.target.value = "";
+    return;
+  }
+
+  error.value = "";
 
   files.forEach((file) => {
     galleryFiles.value.push(file);
@@ -558,7 +571,7 @@ onMounted(async () => {
         </label>
 
         <p class="mt-2 text-xs text-[#8a918b]">
-          You can select multiple images. Each image must be 2 MB or smaller.
+          You can upload up to 10 gallery images in total. Each image must be 2 MB or smaller.
         </p>
       </section>
 

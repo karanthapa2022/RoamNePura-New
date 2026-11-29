@@ -1,4 +1,3 @@
-
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import {
@@ -166,9 +165,9 @@ async function loadBookings() {
     try {
         const response = await getAdminBookings();
 
-        bookings.value = Array.isArray(response.data)
-            ? response.data
-            : [];
+        bookings.value = Array.isArray(response.data?.data)
+    ? response.data.data
+    : [];
 
         currentPage.value = 1;
     } catch (err) {

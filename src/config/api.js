@@ -1,5 +1,13 @@
+const configuredApiUrl = import.meta.env.VITE_API_URL;
+
+if (import.meta.env.PROD && !configuredApiUrl) {
+  throw new Error(
+    "VITE_API_URL must be configured before building for production."
+  );
+}
+
 export const API_BASE =
-  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api";
+  configuredApiUrl || "http://127.0.0.1:8000/api";
 
 export const API_ORIGIN = API_BASE.replace(/\/api\/?$/, "");
 
