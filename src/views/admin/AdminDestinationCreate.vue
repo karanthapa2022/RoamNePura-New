@@ -55,7 +55,6 @@ const handleSubmit = async () => {
   } catch (err) {
     console.error(err);
 if (err.response?.status === 422) {
-  console.log("Validation response:", err.response.data);
 
   const validationErrors = err.response.data.errors;
 

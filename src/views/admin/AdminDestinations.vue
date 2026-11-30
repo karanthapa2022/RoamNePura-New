@@ -45,8 +45,6 @@ const fetchDestinations = async () => {
     const response = await getAdminDestinations();
 
     destinations.value = response.data;
-
-    console.log("Admin Destinations:", response.data);
   } catch (err) {
     console.error("Fetch destinations error:", err);
 
